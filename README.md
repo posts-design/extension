@@ -10,7 +10,8 @@ Explorations instead, independent designers' posts: the last 2 days', and at lea
 turns through them; a newly published post comes first. Beside the post, the pointer becomes an
 arrow: click either side to step, swipe sideways with two fingers on a trackpad (or one on a touchscreen), or click the page
 and use the ← and → keys, to go back through them. Videos play muted on a
-loop; with reduced motion or Chrome's Data Saver turned on, they show their still and the light stays
+loop, at the quality of the post's page; with **Low data** on in Settings, or on a slow connection, they
+play a lighter file. With reduced motion or Chrome's Data Saver turned on, they show their still and the light stays
 put. A carousel post pages through its images as on posts.design's wall: point at it for its arrows,
 drag it with the mouse or swipe over it, and it turns by itself every 8 seconds until you do. A video
 in a carousel plays while its slide is showing.
@@ -36,8 +37,9 @@ It follows your system's light or dark mode unless you choose one in Settings.
 
 ## Install
 
-From the [Chrome Web Store](https://chromewebstore.google.com/detail/ifaedhfopgmopmbnnnnikmokimaldfbo) or
-[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/posts-design-new-tab/), or from this folder:
+From the [Chrome Web Store](https://chromewebstore.google.com/detail/ifaedhfopgmopmbnnnnikmokimaldfbo),
+[Firefox Add-ons](https://addons.mozilla.org/firefox/addon/posts-design-new-tab/) or
+[Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/failmjjhhicfepijlfcahjceihkakomc), or from this folder:
 
 1. Download or clone this repository.
 2. In Chrome, open `chrome://extensions`, turn on **Developer mode** and select **Load unpacked**.
@@ -54,7 +56,7 @@ Remove it from `chrome://extensions` to get Chrome's own new tab back.
   posts, when both are short). It keeps a copy of each in the page's local storage, so a new tab opens
   without a connection, and reads each again when its copy is over five minutes old, holding the tab for
   at most about a second. Beside it, it keeps the address of the post you saw last, so the next tab opens on
-  the one after, and your theme, Explorations and This week's picks if you chose them in Settings.
+  the one after, and your theme, Explorations, This week's picks and Low data if you chose them in Settings.
 - Posts, videos and avatars load from posts.design. With Data Saver on, only the post on screen loads,
   and a video post stays on its still.
 - Copy for agent writes to your clipboard only when you click it, and never reads it.

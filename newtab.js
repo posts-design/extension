@@ -26,6 +26,7 @@ const FEED_KEY = "posts-design-newtab:feed:v2";
 const SEEN_KEY = "posts-design-newtab:seen:v1"; // { post, newest }: the post last on screen, the newest post then
 const WEEK_KEY = "posts-design-newtab:week:v1"; // true when Settings' This week's picks is on
 const EXPLORATIONS_KEY = "posts-design-newtab:explorations:v1"; // true when Settings' Explorations is on
+const LOW_DATA_KEY = "posts-design-newtab:low-data:v1"; // true when Settings' Low data is on
 const FEEDS = {
   picks: { url: FEED_URL, key: FEED_KEY },
   explorations: { url: EXPLORATIONS_URL, key: "posts-design-newtab:feed:explorations:v1" },
@@ -123,11 +124,13 @@ function parseFeed(text) {
     const postedAt = Date.parse(text(POSTS_NS, "postedAt"));
     // A video's opening frame, shown until it plays so the handover never jumps.
     const opening = video ? siteUrl(first(POSTS_NS, "still")?.getAttribute("url") ?? "") : "";
+    // The same video as its page plays it, sharper and about three times the download (played()).
+    const hd = video ? first(POSTS_NS, "hd") : null, hdSrc = siteUrl(hd?.getAttribute("url") ?? ""), hdSize = size(hd);
     return [{
       post, image: carousel?.[0].src ?? image, published, slides: carousel,
       postedAt: Number.isNaN(postedAt) ? published : postedAt,
       size: (carousel && { width: carousel[0].width, height: carousel[0].height }) || (video && size(content)) || size(thumbnail),
-      video, opening: opening || null,
+      video, opening: opening || null, hd: hdSrc && hdSize ? { src: hdSrc, ...hdSize } : null,
       source: httpsUrl(link("via"))?.href ?? null,
       title: text(POSTS_NS, "title") || text(ATOM_NS, "title"),
       handle: account?.getAttribute("handle") ?? "",
@@ -277,7 +280,7 @@ function renderEmpty() {
 function pixels(post, media) {
   // A video kept on its still never loads its metadata, so its still gives the size.
   const still = media?.still;
-  return post.size ?? {
+  return played(post) ?? post.size ?? {
     width: media?.naturalWidth || media?.videoWidth || still?.naturalWidth || 0,
     height: media?.naturalHeight || media?.videoHeight || still?.naturalHeight || 0,
   };
@@ -468,6 +471,14 @@ function halo(sampled) {
 /** Under reduced motion, or with Data Saver on, videos show their still and never play. */
 const stillVideos = () => stillMotion || Boolean(navigator.connection?.saveData);
 
+/**
+ * The file a video post plays and its size (owner, 2026-12-02): its page's sharper video, or the
+ * wall's lighter one with Settings' Low data on, on a connection the browser calls slow (Chrome only),
+ * or for a film whose page video is longer than the feed's.
+ */
+const lowData = () => storage.read(LOW_DATA_KEY) === true || /2g|3g/.test(navigator.connection?.effectiveType ?? "");
+const played = (post) => post.video ? ((!lowData() && post.hd) || (post.size && { src: post.video, ...post.size })) : null;
+
 /** A video that plays waits on its opening frame; one that never plays shows the post's chosen still. */
 const posterOf = (post) => (post.video && !stillVideos() && post.opening) || post.image;
 
@@ -498,7 +509,7 @@ function media(post, light, loaded, failed) {
   const broke = () => { if (++broken === (still ? 1 : 2)) failed(); };
   poster.onerror = broke;
   video.addEventListener("error", () => { clearInterval(timer); broke(); });
-  video.src = post.video;
+  video.src = played(post)?.src ?? post.video;
   const timer = still ? 0 : setInterval(() => { if (!video.paused) light.sample(video); }, SAMPLE_EVERY_MS);
   return { node: video, stop() { clearInterval(timer); video.removeAttribute("src"); video.load(); } };
 }
@@ -715,7 +726,8 @@ function progressMarker() {
 /**
  * Settings (owner, 2026-11-13): the gear opens the site menu's lower rows. About opens posts.design's
  * about page; Explorations (owner, 2026-11-14) shows the Explorations wall's newest instead of the picks,
- * and This week's picks (owner, 2026-11-14) widens the picks to the week's, both at once; the theme
+ * and This week's picks (owner, 2026-11-14) widens the picks to the week's, both at once; Low data
+ * (owner, 2026-12-02) plays the lighter videos; the theme
  * row is System, Light or Dark as icons, applied at once and kept in this browser (theme.js); Socials
  * links posts.design's profiles, as the site menu does. The posts.design account settings stay on the
  * site (owner, 2026-11-12).
@@ -731,6 +743,9 @@ function settingsPanel() {
     week.disabled = explorations.checked;
     changeFeed();
   };
+  // Low data plays the lighter videos, from the post on screen on.
+  const lean = el("input", { type: "checkbox", role: "switch", className: "switch" });
+  lean.onchange = () => { storage.write(LOW_DATA_KEY, lean.checked); if (current?.posts[current.index].hd) render(current.posts, current.index, "open"); };
   const themes = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
   const choices = themes.map(([value, label]) => {
     const input = el("input", { type: "radio", name: "theme", value, ariaLabel: `${label} appearance` });
@@ -742,6 +757,7 @@ function settingsPanel() {
     el("a", { className: "row", href: withCampaign(ABOUT_URL), textContent: "About" }),
     el("label", { className: "row preference" }, [el("span", { textContent: "Explorations" }), explorations]),
     el("label", { className: "row preference" }, [el("span", { textContent: "This week's picks" }), week]),
+    el("label", { className: "row preference" }, [el("span", { textContent: "Low data" }), lean]),
     el("div", { className: "themes", role: "radiogroup", ariaLabel: "Appearance" },
       themes.map(([value, label], i) => el("label", { className: "theme", title: label }, [choices[i], themeIcon(value)]))),
     el("div", { className: "socials", role: "group", ariaLabel: "Socials" }, [
@@ -755,6 +771,7 @@ function settingsPanel() {
     if (event.newState !== "open") return;
     choices.find((input) => input.value === themeChoice()).checked = true;
     week.checked = storage.read(WEEK_KEY) === true;
+    lean.checked = storage.read(LOW_DATA_KEY) === true;
     explorations.checked = week.disabled = feedMode() === "explorations";
   });
   return panel;
