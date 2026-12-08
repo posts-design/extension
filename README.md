@@ -2,12 +2,13 @@
 
 A featured launch post from [posts.design](https://posts.design) on every new tab in Chrome.
 
-It features posts.design's picks, the posts chosen for its socials and newsletter in the last 24
-hours (or the last 7 days, with **This week's picks** on in Settings), and never fewer than six:
-when there are fewer picks, the newest Explorations of the last 2 days fill in, then the newest posts on
-posts.design. With **Explorations** on in Settings, it features posts.design's
-Explorations instead, independent designers' posts: the last 2 days', and at least the 6 newest. Each new tab opens on the post after the one you saw last, so tabs take
-turns through them; a newly published post comes first. Beside the post, the pointer becomes an
+It features posts.design's picks, the posts chosen for its socials and newsletter: the newest 50,
+about three weeks of them. With **Explorations** on in Settings, it features posts.design's
+Explorations instead, independent designers' posts, the newest 50. Each new tab opens on the post
+whose turn it is: a new pick comes first and keeps coming back for its first days (a pick under two
+days old comes up eight times for each time one over two weeks old does, under a week four times,
+under two weeks twice), with the older ones mixed in between and never the same post two tabs running.
+It keeps the count of what it has shown in the browser. Beside the post, the pointer becomes an
 arrow: click either side to step, swipe sideways with two fingers on a trackpad (or one on a touchscreen), or click the page
 and use the ← and → keys, to go back through them. Videos play muted on a
 loop, at the quality of the post's page; with **Low data** on in Settings, or on a slow connection, they
@@ -25,7 +26,7 @@ Point near the top for **Copy for agent** and the settings gear. Copy for agent 
 about the post on screen to paste into an AI agent with your own brief: its links, its categories and
 subjects, and how to open it with posts.design's MCP server for its media and full details, connecting
 it first with a free account if it isn't. The gear opens a menu with posts.design's About page, the
-Explorations and This week's picks switches, the choice of System, Light or Dark, and posts.design's profiles on X,
+Explorations and Low data switches, the choice of System, Light or Dark, and posts.design's profiles on X,
 LinkedIn and Threads.
 
 Every post takes about the same share of the window, whatever its shape, so a wide post and a square
@@ -51,12 +52,11 @@ Remove it from `chrome://extensions` to get Chrome's own new tab back.
 
 - It asks for no permissions. Chrome's only notice at install is that it replaces the page you see
   when opening a new tab.
-- It reads public files from posts.design: `feed/new-tab.xml` (the picks), `feed/explorations.xml`
-  (with Explorations on, or to fill in when there are fewer than six picks) and `feed.xml` (the newest
-  posts, when both are short). It keeps a copy of each in the page's local storage, so a new tab opens
+- It reads public files from posts.design: `feed/new-tab.xml` (the picks) or, with Explorations on,
+  `feed/explorations.xml`. It keeps a copy of each in the page's local storage, so a new tab opens
   without a connection, and reads each again when its copy is over five minutes old, holding the tab for
-  at most about a second. Beside it, it keeps the address of the post you saw last, so the next tab opens on
-  the one after, and your theme, Explorations, This week's picks and Low data if you chose them in Settings.
+  at most about a second. Beside it, it keeps the addresses of the posts it has shown you, so the next tab opens on
+  one it hasn't, and your theme, Explorations and Low data if you chose them in Settings.
 - Posts, videos and avatars load from posts.design. With Data Saver on, only the post on screen loads,
   and a video post stays on its still.
 - Copy for agent writes to your clipboard only when you click it, and never reads it.

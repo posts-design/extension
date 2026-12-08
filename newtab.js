@@ -7,9 +7,6 @@ const FEED_URL = "https://posts.design/feed/new-tab.xml";
 // The Explorations wall, independent designers' posts newest first, for Settings' Explorations switch
 // (owner, 2026-11-14), read and kept the same way.
 const EXPLORATIONS_URL = "https://posts.design/feed/explorations.xml";
-// The newest posts on posts.design (the Recent wall's public feed), the last top-up when the picks and
-// the recent Explorations come to fewer than six.
-const LATEST_URL = "https://posts.design/feed.xml";
 const SITE_HOST = "posts.design";
 const SITE_URL = "https://posts.design/";
 const CAMPAIGN = { utm_source: "chrome-extension", utm_medium: "referral" };
@@ -23,16 +20,14 @@ const SOCIALS = [
 ];
 const COPIED_MS = 1600;
 const FEED_KEY = "posts-design-newtab:feed:v2";
-const SEEN_KEY = "posts-design-newtab:seen:v1"; // { post, newest }: the post last on screen, the newest post then
-const WEEK_KEY = "posts-design-newtab:week:v1"; // true when Settings' This week's picks is on
+const TURNS_KEY = "posts-design-newtab:turns:v1"; // [address, turns taken] for each post shown, the latest last
+const TURNS_MOST = 200; // both feeds' posts fit, with room for the ones that have since left them
 const EXPLORATIONS_KEY = "posts-design-newtab:explorations:v1"; // true when Settings' Explorations is on
 const LOW_DATA_KEY = "posts-design-newtab:low-data:v1"; // true when Settings' Low data is on
 const FEEDS = {
   picks: { url: FEED_URL, key: FEED_KEY },
   explorations: { url: EXPLORATIONS_URL, key: "posts-design-newtab:feed:explorations:v1" },
-  latest: { url: LATEST_URL, key: "posts-design-newtab:feed:latest:v1" },
 };
-const MIN_POSTS = 6;
 // Stamped on each kept feed copy; raise it when parseFeed's output changes, so a copy an older version
 // kept is read again at once instead of shown as it is.
 const FEED_FORMAT = 5;
@@ -41,6 +36,8 @@ const FEED_FORMAT = 5;
 const REFRESH_MS = 5 * 60 * 1000;
 // The longest a tab holds its kept posts back for the fresh feed; an unchanged feed answers in about 0.1s.
 const FRESH_WAIT_MS = 1200;
+// The list of posts shown that versions up to 1.1.5 kept.
+try { localStorage.removeItem("posts-design-newtab:seen:v2"); } catch { /* Only leaves it there. */ }
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ATOM_NS = "http://www.w3.org/2005/Atom";
 const MEDIA_NS = "http://search.yahoo.com/mrss/";
@@ -57,7 +54,6 @@ const stillMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const app = document.getElementById("app");
 let current = null; // { posts, index, stop } for the post on screen
 let shell = null; // the top bar, progress marker and arrows, built once and updated in place
-let feedEntries = null, feedSource = null; // the feed the posts on screen came from, so Settings can pick from it again
 
 const storage = {
   read(key) { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } },
@@ -164,29 +160,6 @@ function dayLabel(time) {
 /** Which feed the tab shows: the picks, or the Explorations with Settings' Explorations on. */
 function feedMode() {
   return storage.read(EXPLORATIONS_KEY) === true ? "explorations" : "picks";
-}
-
-/** The picks from the last 24 hours, or from the last 7 days with Settings' This week's picks on (owner, 2026-11-14). */
-function picked(entries) {
-  const now = Date.now(), span = storage.read(WEEK_KEY) === true ? 7 * DAY_MS : DAY_MS;
-  return entries.filter((entry) => now - entry.published < span);
-}
-
-/**
- * The posts a tab turns through, never fewer than six (owner, 2026-11-14). The picks: those picked()
- * finds, topped up when there are fewer than six with the Explorations of the last 2 days, then the
- * newest posts on posts.design, then older picks, each post once and in that order. Explorations: the
- * last 2 days', and never fewer than the 6 newest.
- */
-function featured(entries, source) {
-  const now = Date.now(), recently = (entry) => now - entry.published < 2 * DAY_MS;
-  if (source === "explorations") return entries.slice(0, Math.max(entries.filter(recently).length, MIN_POSTS));
-  const recent = picked(entries);
-  if (recent.length >= MIN_POSTS) return recent;
-  const explorations = (keptFeed("explorations")?.entries ?? []).filter(recently);
-  const latest = keptFeed("latest")?.entries ?? [];
-  const shown = new Set();
-  return [...recent, ...explorations, ...latest, ...entries].filter((entry) => !shown.has(entry.post) && shown.add(entry.post)).slice(0, MIN_POSTS);
 }
 
 function el(tag, props = {}, children = []) {
@@ -725,8 +698,7 @@ function progressMarker() {
 
 /**
  * Settings (owner, 2026-11-13): the gear opens the site menu's lower rows. About opens posts.design's
- * about page; Explorations (owner, 2026-11-14) shows the Explorations wall's newest instead of the picks,
- * and This week's picks (owner, 2026-11-14) widens the picks to the week's, both at once; Low data
+ * about page; Explorations (owner, 2026-11-14) shows the Explorations wall instead of the picks; Low data
  * (owner, 2026-12-02) plays the lighter videos; the theme
  * row is System, Light or Dark as icons, applied at once and kept in this browser (theme.js); Socials
  * links posts.design's profiles, as the site menu does. The posts.design account settings stay on the
@@ -734,15 +706,9 @@ function progressMarker() {
  */
 function settingsPanel() {
   // The site's preference switch (src/components/ui/switch.tsx), its label on the left.
-  const week = el("input", { type: "checkbox", role: "switch", className: "switch" });
-  week.onchange = () => { storage.write(WEEK_KEY, week.checked); regroup(); refill(); };
-  // Explorations swaps the picks for the Explorations wall; the week's picks then don't apply.
+  // Explorations swaps the picks for the Explorations wall.
   const explorations = el("input", { type: "checkbox", role: "switch", className: "switch" });
-  explorations.onchange = () => {
-    storage.write(EXPLORATIONS_KEY, explorations.checked);
-    week.disabled = explorations.checked;
-    changeFeed();
-  };
+  explorations.onchange = () => { storage.write(EXPLORATIONS_KEY, explorations.checked); changeFeed(); };
   // Low data plays the lighter videos, from the post on screen on.
   const lean = el("input", { type: "checkbox", role: "switch", className: "switch" });
   lean.onchange = () => { storage.write(LOW_DATA_KEY, lean.checked); if (current?.posts[current.index].hd) render(current.posts, current.index, "open"); };
@@ -756,7 +722,6 @@ function settingsPanel() {
   const panel = el("div", { id: "settings", className: "panel", popover: "auto", role: "dialog", ariaLabel: "Settings" }, [
     el("a", { className: "row", href: withCampaign(ABOUT_URL), textContent: "About" }),
     el("label", { className: "row preference" }, [el("span", { textContent: "Explorations" }), explorations]),
-    el("label", { className: "row preference" }, [el("span", { textContent: "This week's picks" }), week]),
     el("label", { className: "row preference" }, [el("span", { textContent: "Low data" }), lean]),
     el("div", { className: "themes", role: "radiogroup", ariaLabel: "Appearance" },
       themes.map(([value, label], i) => el("label", { className: "theme", title: label }, [choices[i], themeIcon(value)]))),
@@ -770,9 +735,8 @@ function settingsPanel() {
   panel.addEventListener("toggle", (event) => {
     if (event.newState !== "open") return;
     choices.find((input) => input.value === themeChoice()).checked = true;
-    week.checked = storage.read(WEEK_KEY) === true;
     lean.checked = storage.read(LOW_DATA_KEY) === true;
-    explorations.checked = week.disabled = feedMode() === "explorations";
+    explorations.checked = feedMode() === "explorations";
   });
   return panel;
 }
@@ -974,45 +938,25 @@ function render(posts, index, enter = "open") {
   place(posts, index);
 }
 
-/** Where the post on screen sits in the set: kept for the next tab, and on the progress marker. */
+/** Where the post on screen sits in the set, on the progress marker; it counts as shown for the tabs after. */
 function place(posts, index) {
-  storage.write(SEEN_KEY, { post: posts[index].post, newest: posts[0].published });
+  const post = posts[index], turns = turnsTaken(posts), taken = turns.get(post.post) + 1 / share(post);
+  turns.delete(post.post);
+  storage.write(TURNS_KEY, [...turns, [post.post, taken]].slice(-TURNS_MOST));
   shell.progress.show(posts.length, index + 1);
   shell.progress.node.hidden = shell.prev.hidden = shell.next.hidden = posts.length < 2;
 }
 
 /**
- * After Explorations changes: the other feed's posts from their newest, from its kept copy, or read now
- * when there is none (a failed read leaves the posts on screen). A kept copy over five minutes old is
- * read again for the next tab.
+ * After Explorations changes: the other feed's posts, from its kept copy, or read now when there is none
+ * (a failed read leaves the posts on screen). A kept copy over five minutes old is read again for the
+ * next tab.
  */
 function changeFeed() {
   const source = feedMode(), kept = usable(keptFeed(source));
-  const swap = (entries) => {
-    const posts = featured(entries, source);
-    if (feedMode() !== source || !posts.length) return;
-    feedEntries = entries;
-    feedSource = source;
-    render(posts, 0, "next");
-    refill();
-  };
+  const swap = (posts) => { if (feedMode() === source && posts.length) render(posts, opening(posts), "next"); };
   if (kept) swap(kept.entries);
   if (stale(kept)) readFeed(source).then((entries) => { if (!kept) swap(entries); }, () => { if (!kept) swap(keptFeed(source)?.entries ?? []); });
-}
-
-/** Picks short of six after a switch: once their top-up feeds are read, the set grows to six. */
-function refill() {
-  if (feedSource === "picks") topUp(feedEntries).then(() => { if (feedSource === "picks") regroup(); });
-}
-
-/** After This week's picks changes: the post on screen stays when it is in the new set, else its newest comes. */
-function regroup() {
-  if (!current || !feedEntries) return;
-  const posts = featured(feedEntries, feedSource);
-  const index = posts.findIndex((post) => post.post === current.posts[current.index].post);
-  if (index < 0) { render(posts, 0, "next"); return; }
-  Object.assign(current, { posts, index });
-  place(posts, index);
 }
 
 /** A swipe: over a carousel it moves the slides while there are more that way, else it changes the post. */
@@ -1092,14 +1036,42 @@ document.addEventListener("visibilitychange", () => {
 });
 
 /**
- * Each new tab opens on the post after the one last on screen (owner, 2026-11-12), so tabs rotate
- * through the set; a post published since then comes first, and past the oldest it starts again at
- * the newest. The arrows go back in time from there.
+ * How many turns each post has taken, the latest shown last. A post new to this browser joins at the
+ * front, due as soon as the post due first, so it comes next without a run of showings to catch up.
+ * A feed's first posts start a random part of a turn apart, so old and new come mixed instead of in
+ * blocks by age, with the newest first.
  */
-function opening(posts, seen) {
-  if (!seen || posts[0].published > seen.newest) return 0;
-  const last = posts.findIndex((post) => post.post === seen.post);
-  return last < 0 ? 0 : (last + 1) % posts.length;
+function turnsTaken(posts) {
+  const kept = storage.read(TURNS_KEY);
+  const turns = new Map(Array.isArray(kept) ? kept.filter((pair) => Array.isArray(pair) && typeof pair[1] === "number") : []);
+  const next = Math.min(...posts.flatMap((post) => turns.has(post.post) ? [due(post, turns)] : []));
+  const start = (post, index) => next < Infinity ? next - 0.5 / share(post) : index && Math.random() / share(post);
+  return new Map([...posts.flatMap((post, index) => turns.has(post.post) ? [] : [[post.post, start(post, index)]]), ...turns]);
+}
+
+/**
+ * How often a post comes up beside the oldest ones: a pick under two days old eight times as often,
+ * under a week four times, under two weeks twice.
+ */
+function share(post) {
+  const days = (Date.now() - post.published) / DAY_MS;
+  return days < 2 ? 8 : days < 7 ? 4 : days < 14 ? 2 : 1;
+}
+
+/** When a post's next showing falls, half a showing after the turns it has taken. */
+const due = (post, turns) => turns.get(post.post) + 0.5 / share(post);
+
+/**
+ * Each new tab opens on the post whose turn it is (owner, 2026-12-07: going once through the whole feed
+ * left most tabs on aged picks). Every showing costs a post 1 / share of a turn and the post that has
+ * taken the fewest comes next, so the newest picks return several times while an old one comes round
+ * once, and a feed with nothing new goes evenly back through the older ones. Never the post the last
+ * tab showed. The arrows go back in time from there.
+ */
+function opening(posts) {
+  const turns = turnsTaken(posts), last = posts.length > 1 ? [...turns.keys()].pop() : null;
+  const order = posts.map((post) => post.post === last ? Infinity : due(post, turns));
+  return order.indexOf(Math.min(...order));
 }
 
 /** A feed's kept copy, { format, fetchedAt, entries }, or null. */
@@ -1126,39 +1098,25 @@ function readFeed(source) {
     });
 }
 
-function show(entries, source) {
-  const posts = featured(entries, source);
+function show(posts) {
   if (!posts.length) return false;
-  feedEntries = entries;
-  feedSource = source;
-  render(posts, opening(posts, storage.read(SEEN_KEY)));
+  render(posts, opening(posts));
   return true;
 }
 
 const stale = (copy) => !usable(copy) || Date.now() - copy.fetchedAt > REFRESH_MS;
 
-/** Picks short of six: the feeds that top them up, read when their kept copy is missing or over five minutes old. */
-function topUp(entries) {
-  if (picked(entries).length >= MIN_POSTS) return Promise.resolve();
-  return Promise.all(["explorations", "latest"].map((source) => stale(keptFeed(source)) ? readFeed(source).catch(() => null) : null));
-}
-
 const source = feedMode(), kept = usable(keptFeed(source));
-if (!stale(kept) && show(kept.entries, source)) {
-  // Kept picks short of six top up from the next tab.
-  if (source === "picks") topUp(kept.entries);
-} else {
+if (stale(kept) || !show(kept.entries)) {
   // An older copy waits a moment for the fresh feed, so a tab opens on the newest posts, and is shown
-  // as it is when the network is slow or away; posts on screen are never swapped under the reader. A
-  // first tab waits for the top-up feeds it needs, so it opens on six posts.
+  // as it is when the network is slow or away; posts on screen are never swapped under the reader.
   let shown = false;
-  const wait = kept ? setTimeout(() => { shown = show(kept.entries, source); }, FRESH_WAIT_MS) : undefined;
+  const wait = kept ? setTimeout(() => { shown = show(kept.entries); }, FRESH_WAIT_MS) : undefined;
   readFeed(source)
-    .then((entries) => source === "picks" ? topUp(entries).then(() => entries) : entries)
     // Offline, a copy an older version kept is still better than nothing.
     .catch(() => keptFeed(source)?.entries ?? [])
     .then((entries) => {
       clearTimeout(wait);
-      if (!shown && !show(entries, source)) renderEmpty();
+      if (!shown && !show(entries)) renderEmpty();
     });
 }
