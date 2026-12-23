@@ -8,8 +8,15 @@ Explorations instead, independent designers' posts, the newest 50. Each new tab 
 whose turn it is: a new pick comes first and keeps coming back for its first days (a pick under two
 days old comes up eight times for each time one over two weeks old does, under a week four times,
 under two weeks twice), with the older ones mixed in between and never the same post two tabs running.
-It keeps the count of what it has shown in the browser. Beside the post, the pointer becomes an
-arrow: click either side to step, swipe sideways with two fingers on a trackpad (or one on a touchscreen), or click the page
+It keeps the count of what it has shown in the browser.
+
+With **Headers** on, most new tabs open on a random X header from posts.design's
+[header gallery](https://posts.design/headers) instead, with those posts an arrow away. It comes from the
+whole gallery, leans towards headers added or changed in the last three weeks, and is one the
+extension hasn't shown you lately. About one tab in five opens on a post from the last two weeks, with
+the header an arrow away.
+
+Beside the post, the pointer becomes an arrow: click either side to step, swipe sideways with two fingers on a trackpad (or one on a touchscreen), or click the page
 and use the ← and → keys, to go back through them. Videos play muted on a
 loop, at the quality of the post's page; with **Low data** on in Settings, or on a slow connection, they
 play a lighter file. With reduced motion or Chrome's Data Saver turned on, they show their still and the light stays
@@ -26,7 +33,7 @@ Point near the top for **Copy for agent** and the settings gear. Copy for agent 
 about the post on screen to paste into an AI agent with your own brief: its links, its categories and
 subjects, and how to open it with posts.design's MCP server for its media and full details, connecting
 it first with a free account if it isn't. The gear opens a menu with posts.design's About page, the
-Explorations and Low data switches, the choice of System, Light or Dark, and posts.design's profiles on X,
+Explorations, Headers and Low data switches, the choice of System, Light or Dark, and posts.design's profiles on X,
 LinkedIn and Threads.
 
 Every post takes about the same share of the window, whatever its shape, so a wide post and a square
@@ -56,7 +63,9 @@ Remove it from `chrome://extensions` to get Chrome's own new tab back.
   `feed/explorations.xml`. It keeps a copy of each in the page's local storage, so a new tab opens
   without a connection, and reads each again when its copy is over five minutes old, holding the tab for
   at most about a second. Beside it, it keeps the addresses of the posts it has shown you, so the next tab opens on
-  one it hasn't, and your theme, Explorations and Low data if you chose them in Settings.
+  one it hasn't, and your theme, Explorations, Headers and Low data if you chose them in Settings.
+- With Headers on, it also reads `api/new-tab/headers`, a random draw of 24 headers that is the same
+  request for everyone, about once a day or when it has shown them. Which ones it has shown stays in the browser.
 - Posts, videos and avatars load from posts.design. With Data Saver on, only the post on screen loads,
   and a video post stays on its still.
 - Copy for agent writes to your clipboard only when you click it, and never reads it.

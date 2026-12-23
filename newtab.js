@@ -7,6 +7,8 @@ const FEED_URL = "https://posts.design/feed/new-tab.xml";
 // The Explorations wall, independent designers' posts newest first, for Settings' Explorations switch
 // (owner, 2026-11-14), read and kept the same way.
 const EXPLORATIONS_URL = "https://posts.design/feed/explorations.xml";
+// A random draw from the X headers on posts.design's Recent wall, new on every read, for Settings' Headers switch.
+const HEADERS_URL = "https://posts.design/api/new-tab/headers";
 const SITE_HOST = "posts.design";
 const SITE_URL = "https://posts.design/";
 const CAMPAIGN = { utm_source: "chrome-extension", utm_medium: "referral" };
@@ -23,10 +25,16 @@ const FEED_KEY = "posts-design-newtab:feed:v2";
 const TURNS_KEY = "posts-design-newtab:turns:v1"; // [address, turns taken] for each post shown, the latest last
 const TURNS_MOST = 200; // both feeds' posts fit, with room for the ones that have since left them
 const EXPLORATIONS_KEY = "posts-design-newtab:explorations:v1"; // true when Settings' Explorations is on
+const HEADERS_KEY = "posts-design-newtab:headers:v1"; // true when Settings' Headers is on
+const DRAWN_KEY = "posts-design-newtab:headers-shown:v1"; // the headers already shown (headerId), the latest last
+const DRAWN_MOST = 600; // of about 1,000, so every draw still holds several not shown
+const POSTS_MIXED = 1 / 5; // with Headers on, the share of tabs that open on a recent post instead
+const DRAW_LEFT = 2; // with this few left unshown the next draw is read
 const LOW_DATA_KEY = "posts-design-newtab:low-data:v1"; // true when Settings' Low data is on
 const FEEDS = {
   picks: { url: FEED_URL, key: FEED_KEY },
   explorations: { url: EXPLORATIONS_URL, key: "posts-design-newtab:feed:explorations:v1" },
+  headers: { url: HEADERS_URL, key: "posts-design-newtab:feed:headers:v1" },
 };
 // Stamped on each kept feed copy; raise it when parseFeed's output changes, so a copy an older version
 // kept is read again at once instead of shown as it is.
@@ -139,6 +147,8 @@ function parseFeed(text) {
       alt: text(ATOM_NS, "summary"),
       categories: labels(entry, CATEGORY_SCHEME),
       subjects: labels(entry, SUBJECT_SCHEME),
+      // Only a header has one: the id the MCP server opens it by, which its page's address isn't.
+      reference: first(POSTS_NS, "reference")?.getAttribute("id") ?? null,
     }];
   }).sort((a, b) => b.published - a.published);
 }
@@ -218,7 +228,7 @@ function themeIcon(value) {
  * added has none, and the agent then reads them there too.
  */
 function agentPrompt(post) {
-  const slug = new URL(post.post).pathname.split("/").filter(Boolean).pop() ?? "";
+  const slug = post.reference ?? new URL(post.post).pathname.split("/").filter(Boolean).pop() ?? "";
   const open = /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) ? `call get_reference with id "${slug}"` : "search for it by its title";
   return [
     `Reference from posts.design: "${post.title}"${post.handle ? ` by @${post.handle}` : ""}.`,
@@ -698,7 +708,8 @@ function progressMarker() {
 
 /**
  * Settings (owner, 2026-11-13): the gear opens the site menu's lower rows. About opens posts.design's
- * about page; Explorations (owner, 2026-11-14) shows the Explorations wall instead of the picks; Low data
+ * about page; Explorations (owner, 2026-11-14) shows the Explorations wall instead of the picks; Headers
+ * opens most tabs on an X header, with those posts after it, and the others on a recent post; Low data
  * (owner, 2026-12-02) plays the lighter videos; the theme
  * row is System, Light or Dark as icons, applied at once and kept in this browser (theme.js); Socials
  * links posts.design's profiles, as the site menu does. The posts.design account settings stay on the
@@ -709,6 +720,8 @@ function settingsPanel() {
   // Explorations swaps the picks for the Explorations wall.
   const explorations = el("input", { type: "checkbox", role: "switch", className: "switch" });
   explorations.onchange = () => { storage.write(EXPLORATIONS_KEY, explorations.checked); changeFeed(); };
+  const headers = el("input", { type: "checkbox", role: "switch", className: "switch" });
+  headers.onchange = () => { storage.write(HEADERS_KEY, headers.checked); changeHeaders(); };
   // Low data plays the lighter videos, from the post on screen on.
   const lean = el("input", { type: "checkbox", role: "switch", className: "switch" });
   lean.onchange = () => { storage.write(LOW_DATA_KEY, lean.checked); if (current?.posts[current.index].hd) render(current.posts, current.index, "open"); };
@@ -722,6 +735,7 @@ function settingsPanel() {
   const panel = el("div", { id: "settings", className: "panel", popover: "auto", role: "dialog", ariaLabel: "Settings" }, [
     el("a", { className: "row", href: withCampaign(ABOUT_URL), textContent: "About" }),
     el("label", { className: "row preference" }, [el("span", { textContent: "Explorations" }), explorations]),
+    el("label", { className: "row preference" }, [el("span", { textContent: "Headers" }), headers]),
     el("label", { className: "row preference" }, [el("span", { textContent: "Low data" }), lean]),
     el("div", { className: "themes", role: "radiogroup", ariaLabel: "Appearance" },
       themes.map(([value, label], i) => el("label", { className: "theme", title: label }, [choices[i], themeIcon(value)]))),
@@ -737,6 +751,7 @@ function settingsPanel() {
     choices.find((input) => input.value === themeChoice()).checked = true;
     lean.checked = storage.read(LOW_DATA_KEY) === true;
     explorations.checked = feedMode() === "explorations";
+    headers.checked = headersOn();
   });
   return panel;
 }
@@ -940,9 +955,15 @@ function render(posts, index, enter = "open") {
 
 /** Where the post on screen sits in the set, on the progress marker; it counts as shown for the tabs after. */
 function place(posts, index) {
-  const post = posts[index], turns = turnsTaken(posts), taken = turns.get(post.post) + 1 / share(post);
-  turns.delete(post.post);
-  storage.write(TURNS_KEY, [...turns, [post.post, taken]].slice(-TURNS_MOST));
+  const post = posts[index];
+  if (post.reference) {
+    const id = headerId(post);
+    storage.write(DRAWN_KEY, [...drawnHeaders().filter((other) => other !== id), id].slice(-DRAWN_MOST));
+  } else {
+    const turns = turnsTaken(posts.filter(({ reference }) => !reference)), taken = turns.get(post.post) + 1 / share(post);
+    turns.delete(post.post);
+    storage.write(TURNS_KEY, [...turns, [post.post, taken]].slice(-TURNS_MOST));
+  }
   shell.progress.show(posts.length, index + 1);
   shell.progress.node.hidden = shell.prev.hidden = shell.next.hidden = posts.length < 2;
 }
@@ -957,6 +978,27 @@ function changeFeed() {
   const swap = (posts) => { if (feedMode() === source && posts.length) render(posts, opening(posts), "next"); };
   if (kept) swap(kept.entries);
   if (stale(kept)) readFeed(source).then((entries) => { if (!kept) swap(entries); }, () => { if (!kept) swap(keptFeed(source)?.entries ?? []); });
+}
+
+/** After Headers changes: a header comes in before the post on screen, or the header leaves the set. */
+function changeHeaders() {
+  if (!headersOn()) {
+    if (!current?.posts.some(({ reference }) => reference)) return;
+    const { posts, index } = current, rest = posts.filter(({ reference }) => !reference);
+    if (!rest.length) return;
+    const at = rest.indexOf(posts[index]);
+    // On screen it hands over to the post after it, which sits at its place once it is gone.
+    if (at < 0) render(rest, index % rest.length, "next");
+    else { current.posts = rest; current.index = at; place(rest, at); }
+    return;
+  }
+  const bring = (header) => {
+    if (!header || !headersOn() || !current || current.posts.some(({ reference }) => reference)) return;
+    const { posts, index } = current;
+    render([...posts.slice(0, index), header, ...posts.slice(index)], index, "next");
+  };
+  const header = nextHeader();
+  if (header) bring(header); else readFeed("headers").then(() => bring(nextHeader(true)), () => {});
 }
 
 /** A swipe: over a carousel it moves the slides while there are more that way, else it changes the post. */
@@ -1098,16 +1140,54 @@ function readFeed(source) {
     });
 }
 
-function show(posts) {
-  if (!posts.length) return false;
-  render(posts, opening(posts));
+const headersOn = () => storage.read(HEADERS_KEY) === true;
+
+/** A header as the shown list keeps it: dated, so a header whose cover changed counts as not shown. */
+const headerId = ({ reference, published }) => `${reference} ${published}`;
+
+function drawnHeaders() {
+  const kept = storage.read(DRAWN_KEY);
+  return Array.isArray(kept) ? kept : [];
+}
+
+/**
+ * One of the kept draw's headers at random, or null when all have been shown (`again` then gives one
+ * anyway, for a draw just read). A third of a draw is recent headers, so new ones come up more often
+ * until they have been shown. The next draw is read once this one runs low or is a day old.
+ */
+function nextHeader(again = false) {
+  const draw = usable(keptFeed("headers")), shown = new Set(drawnHeaders()), all = draw?.entries ?? [];
+  const left = all.filter((header) => !shown.has(headerId(header)));
+  const from = left.length || !again ? left : all;
+  if (from.length && !again && (left.length <= DRAW_LEFT || Date.now() - draw.fetchedAt > DAY_MS)) readFeed("headers").catch(() => {});
+  return from[Math.floor(Math.random() * from.length)] ?? null;
+}
+
+/**
+ * Opens the tab on the post whose turn it is. With a header it opens on that, the post after it, or now
+ * and then on a post under two weeks old, the header after it; with no post that recent, always the header.
+ */
+function show(posts, header) {
+  if (!posts.length && !header) return false;
+  const recent = header && Math.random() < POSTS_MIXED ? posts.filter((post) => share(post) > 1) : [];
+  const from = recent.length ? recent : posts;
+  const index = from.length ? posts.indexOf(from[opening(from)]) : 0;
+  const at = recent.length ? index + 1 : index;
+  render(header ? [...posts.slice(0, at), header, ...posts.slice(at)] : posts, index);
   return true;
 }
 
 const stale = (copy) => !usable(copy) || Date.now() - copy.fetchedAt > REFRESH_MS;
 
-const source = feedMode(), kept = usable(keptFeed(source));
-if (stale(kept) || !show(kept.entries)) {
+function openTab(header) {
+  const source = feedMode(), kept = usable(keptFeed(source));
+  // Most of these tabs open on the header, so none waits for the posts to be read again.
+  if (header && kept) {
+    show(kept.entries, header);
+    if (stale(kept)) readFeed(source).catch(() => {});
+    return;
+  }
+  if (!stale(kept) && show(kept.entries, header)) return;
   // An older copy waits a moment for the fresh feed, so a tab opens on the newest posts, and is shown
   // as it is when the network is slow or away; posts on screen are never swapped under the reader.
   let shown = false;
@@ -1117,6 +1197,15 @@ if (stale(kept) || !show(kept.entries)) {
     .catch(() => keptFeed(source)?.entries ?? [])
     .then((entries) => {
       clearTimeout(wait);
-      if (!shown && !show(entries)) renderEmpty();
+      if (!shown && !show(entries, header)) renderEmpty();
     });
 }
+
+const header = headersOn() ? nextHeader() : null;
+if (header || !headersOn()) openTab(header);
+// Every kept header has been shown, or none is kept yet: a new draw is read, and without one in time the
+// tab opens on a post.
+else Promise.race([
+  readFeed("headers").then(() => nextHeader(true)),
+  new Promise((resolve) => { setTimeout(resolve, FRESH_WAIT_MS, null); }),
+]).catch(() => null).then(openTab);
